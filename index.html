@@ -1080,12 +1080,12 @@ function renderDashboard(){
     const qty=arr=>arr.reduce((a,s)=>a+(parseInt(s.qty)||0),0);
     const legacySalarySum=sum(legacySalary,'prof');
     const employeeSalarySum=sum(employeeSalary,'amount');
-    const tRev=sum(today,'rev'), tProf=sum(today,'prof'), mRev=sum(month,'rev'), mCost=sum(month,'cost'), mProf=sum(month,'prof'), mTotalProf=mProf-employeeSalarySum, mQty=qty(month);
+    const tRev=sum(today,'rev'), tProf=sum(today,'prof'), mRev=sum(month,'rev'), mCost=sum(month,'cost'), mProf=sum(month,'prof'), mTotalProf=mProf+legacySalarySum-employeeSalarySum, mQty=qty(month);
     const set=(id,val)=>{const e=document.getElementById(id); if(e)e.textContent=val;};
     set('dashTodayRev',money(tRev)); set('dashTodayProfit',money(tProf)); set('dashTodayQty',qty(today)+' szt.');
     set('dashMonthRev',money(mRev)); set('dashMonthCost',money(mCost)); set('dashMonthProfit',money(mProf)); set('dashMonthTotalProfit',money(mTotalProf)); set('dashMonthQty',mQty+' szt.');
     set('dashMargin','Marża '+(mRev?((mProf/mRev)*100).toFixed(1):'0,0')+'%');
-    set('dashSalaryInfo','Twoja tygodniówka: +'+money(legacySalarySum)+' • wypłaty pracowników: -'+money(employeeSalarySum));
+    set('dashSalaryInfo','Zysk z palet '+money(mProf)+' + Twoje tygodniówki '+money(legacySalarySum)+' − wypłaty pracowników '+money(employeeSalarySum));
     const recent=document.getElementById('dashRecent');
     if(recent){
       const r=sales.slice().reverse().slice(0,4);
