@@ -895,6 +895,88 @@
           font-size: 12px;
         }
       }
+      .saleEntry {
+        gap: 12px;
+      }
+      .saleSummary {
+        padding: 9px 13px 10px;
+        border-radius: 13px;
+        border: 1px solid var(--line);
+        background: var(--bg);
+      }
+      .saleSummary table {
+        table-layout: fixed;
+        font-size: 14px;
+      }
+      .saleSummary th,
+      .saleSummary td {
+        padding: 7px 2px;
+        text-align: right;
+      }
+      .saleSummary th:first-child {
+        text-align: left;
+        width: 26%;
+      }
+      .saleSummary th:nth-child(2) {
+        width: 31%;
+      }
+      .saleSummary thead th {
+        padding-top: 2px;
+        font-size: 12px;
+      }
+      .saleSummary tbody tr:last-child > * {
+        font-weight: 750;
+        border: none;
+        background: var(--mist);
+      }
+      .saleSummary tbody tr:last-child th {
+        padding-left: 6px;
+        border-radius: 7px 0 0 7px;
+        color: var(--ink);
+      }
+      .saleSummary tbody tr:last-child td:last-child {
+        padding-right: 6px;
+        border-radius: 0 7px 7px 0;
+      }
+      .saleSummary small {
+        margin-top: 7px;
+        text-align: right;
+      }
+      .saleSummary small b {
+        color: var(--ink);
+      }
+      #saleHistory button.item {
+        scroll-margin-bottom: 90px;
+      }
+      @media (max-width: 610px) {
+        .saleEntry {
+          gap: 10px;
+        }
+        .saleSummary {
+          padding: 7px 9px;
+        }
+        .saleSummary table {
+          font-size: 13px;
+        }
+        .saleSummary th,
+        .saleSummary td {
+          padding: 6px 2px;
+        }
+        .saleSummary thead th {
+          font-size: 11.5px;
+        }
+      }
+      @media (max-width: 360px) {
+        .saleSummary {
+          padding: 6px;
+        }
+        .saleSummary table {
+          font-size: 12px;
+        }
+        .saleSummary thead th {
+          font-size: 11px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1035,6 +1117,7 @@
         if (!force && p === "truck" && page === "edit") return testDraft();
         if (!force && page === "truck" && trial && p === "truck") return;
         if (dirty && !force && !confirm("Opuścić projekt bez zapisywania zmian?")) return;
+        if (p === "sale") resetSales();
         closePop();
         trial = null;
         dirty = false;
@@ -1512,31 +1595,95 @@
       }
       const search = (s = "Szukaj") =>
         `<input type="search" aria-label="${s}" placeholder="${s}" oninput="for(let e of $('results').children)e.style.display=e.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none'">`;
+      const saleBatch = 10;
+      let saleQuery = "",
+        saleLimit = saleBatch;
+      function resetSales() {
+        saleQuery = "";
+        saleLimit = saleBatch;
+      }
       function sale() {
         return (
           title("Sprzedaż", add("Dodaj sprzedaż", "saleForm()")) +
-          `<div class="panel stack">${search("Klient, model lub data")}<div id="results">${
-            sales()
-              .map((x) =>
-                saleList([x]).replace(
-                  'class="list"',
-                  'class="list" style="border-bottom:1px solid var(--line)"',
-                ),
-              )
-              .join("") || empty()
-          }</div></div>` +
-          btn("Dodaj własną tygodniówkę", "salary()")
+          btn(icon("plus") + " Dodaj własną tygodniówkę", "salary()", "soft full") +
+          `<div class="panel stack tight">
+ <input id="saleSearch" type="search" aria-label="Klient, model lub data" placeholder="Klient, model lub data" value="${esc(saleQuery)}" oninput="filterSales(this.value)" autocomplete="off">
+ <div id="saleHistory" class="stack tight">${saleHistory()}</div></div>`
         );
       }
+      function saleHistory() {
+        const q = saleQuery.trim().toLocaleLowerCase("pl-PL");
+        const a = sales().filter(
+          (s) =>
+            !q ||
+            [s.client || "Brak", s.name, s.date, datePL(day(s.date)), day(s.date)].some((v) =>
+              String(v).toLocaleLowerCase("pl-PL").includes(q),
+            ),
+        );
+        if (!a.length) return empty(q ? "Brak sprzedaży pasujących do wyszukiwania." : "Brak sprzedaży.");
+        const limit = Math.min(a.length, saleLimit),
+          more = Math.min(saleBatch, a.length - limit);
+        return (
+          `<small role="status">Wyświetlono ${limit} z ${a.length}</small><div id="results">${saleList(a.slice(0, limit))}</div>` +
+          (more ? btn("Pokaż kolejne " + more, "moreSales()", "outline full") : "")
+        );
+      }
+      function filterSales(q) {
+        saleQuery = q;
+        saleLimit = saleBatch;
+        $("saleHistory").innerHTML = saleHistory();
+      }
+      function moreSales() {
+        const prev = saleLimit;
+        saleLimit += saleBatch;
+        $("saleHistory").innerHTML = saleHistory();
+        $("results")?.querySelectorAll("button")[prev]?.focus({ preventScroll: true });
+      }
+      // Indeks w bazie jest wartością opcji także po posortowaniu listy.
+      function saleModels() {
+        const key = (s) => String(s).trim().toLocaleLowerCase("pl-PL");
+        const stats = new Map();
+        for (const x of db.sales) {
+          if (wage(x) || String(x.name).startsWith("[Kupno] ")) continue;
+          const name = key(x.name),
+            v = stats.get(name) || { count: 0, last: "" };
+          v.count++;
+          if (day(x.date) > v.last) v.last = day(x.date);
+          stats.set(name, v);
+        }
+        return db.models
+          .map((m, i) => ({ i, name: m.name, ...(stats.get(key(m.name)) || { count: 0, last: "" }) }))
+          .sort(
+            (a, b) =>
+              b.count - a.count ||
+              b.last.localeCompare(a.last) ||
+              a.name.localeCompare(b.name, "pl", { numeric: true }),
+          )
+          .map((m) => [m.i, m.name]);
+      }
+      const unitFormat = new Intl.NumberFormat("pl-PL", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+        useGrouping: false,
+      });
+      const unitText = (x) =>
+        x == null || x === "" || !Number.isFinite(Number(x)) ? "" : unitFormat.format(Number(x));
+      const saleCents = (x) => Math.round(num(unitText(x)) * 100);
+      function formatSaleCost(i) {
+        const raw = val("unit").trim(),
+          value = Number(raw.replace(",", "."));
+        if (raw && Number.isFinite(value) && value >= 0) $("unit").value = unitText(value);
+        saleCalc(i);
+      }
       function saleForm(i = -1) {
-        let x = db.sales[i],
+        const x = db.sales[i],
           y = x || {},
           price = x ? x.rev / x.qty : "",
-          cost = x ? x.cost / x.qty : "",
-          buy = !db.models.length;
+          cost = x ? unitText(x.cost / x.qty) : "",
+          models = x ? [] : saleModels();
         popup(
           x ? "Szczegóły sprzedaży" : "Nowa sprzedaż",
-          `<div class="stack" oninput="saleCalc()">
+          `<div class="stack saleEntry" oninput="saleCalc(${i})">
  ${
    x
      ? ""
@@ -1547,86 +1694,108 @@
            ["own", "Własna produkcja"],
            ["buy", "Kupno i sprzedaż"],
          ],
-         buy ? "buy" : "own",
+         models.length ? "own" : "buy",
          "switchSale()",
        ) +
-       `<div id="modelChoice">${select(
-         "Model palety",
-         "selModel",
-         db.models.map((m, i) => [i, m.name]),
-         0,
-         "switchSale()",
-       )}</div>`
+       `<div id="modelChoice">${select("Model palety", "selModel", models, models[0]?.[0], "switchSale()")}</div>`
  }
  <div id="customName">${field(x ? "Nazwa" : "Towar", "sName", y.name, "text")}</div>
  <div class="fields">${field("Data", "sDate", x ? day(x.date) : iso(), "date") + field("Klient", "sClient", y.client, "text", 'list="clientNames" autocomplete="off"') + field("Liczba sztuk", "qty", y.qty) + field("Cena netto / szt.", "price", price)}</div>
  <datalist id="clientNames">${clients()
    .map((c) => `<option value="${esc(c.name)}"></option>`)
    .join("")}</datalist>
- ${field("Koszt netto / szt.", "unit", cost)}<div id="saleHint"></div>${btn(x ? "Zapisz zmiany" : "Zapisz sprzedaż", `saveSale(${i})`, "primary")}${x ? btn("Usuń sprzedaż", `deleteSale(${i})`, "danger") : ""}</div>`,
+ ${field("Koszt netto / szt.", "unit", cost)}<div id="saleHint" aria-live="polite"></div>${btn(x ? "Zapisz zmiany" : "Zapisz sprzedaż", `saveSale(${i})`, "primary")}${x ? btn("Usuń sprzedaż", `deleteSale(${i})`, "danger") : ""}</div>`,
         );
-        if (!x) switchSale();
-        saleCalc();
+        $("unit").onblur = () => formatSaleCost(i);
+        if (x) saleCalc(i);
+        else switchSale();
       }
       function switchSale() {
-        let own = val("kind") === "own";
+        const own = val("kind") === "own";
         $("modelChoice").hidden = !own;
         $("customName").hidden = own;
-        $("unit").value = own ? (db.models[n("selModel")]?.cost ?? "") : "";
+        $("unit").value = own ? unitText(db.models[n("selModel")]?.cost) : "";
         saleCalc();
       }
-      function saleCalc() {
-        let r = n("price") * n("qty"),
-          c = n("unit") * n("qty");
-        $("saleHint").innerHTML = note(
-          `Netto <b>${zl(r)}</b> · koszt ${zl(c)}<br>Zysk <b>${zl(r - c)}</b> · marża ${margin(r - c, r)}`,
-        );
-      }
-      function saveSale(i) {
-        let date = val("sDate"),
+      // Te same kwoty w podglądzie i zapisie. Edycja danych opisowych zachowuje
+      // oryginalne wartości starszego wpisu, nawet przy dokładniejszym koszcie.
+      function saleAmounts(i) {
+        const old = db.sales[i],
           qty = n("qty"),
           price = n("price"),
-          c = n("unit"),
-          client = val("sClient").trim() || "Brak",
-          name = val("kind") === "own" ? db.models[n("selModel")]?.name : val("sName").trim();
+          c = n("unit");
+        const unit = saleCents(c),
+          sameCost = old && qty === Number(old.qty) && unit === saleCents(old.cost / qty);
+        const unchanged = sameCost && price === old.rev / qty;
+        const cost = sameCost ? old.cost : (unit * qty) / 100;
+        const rev = unchanged ? old.rev : saleCents(price * qty) / 100;
+        const prof = unchanged ? old.prof : sameCost ? rev - cost : (saleCents(rev) - unit * qty) / 100;
+        return { qty, price, unit: unit / 100, cost, rev, prof, sameCost };
+      }
+      function saleCalc(i = -1) {
+        const { qty, price, unit, cost, rev, prof, sameCost } = saleAmounts(i);
+        const count = whole(qty),
+          priced = ok(price),
+          amount = Number(val("unit").replace(",", "."));
+        const hasCost = val("unit").trim() !== "" && Number.isFinite(amount) && amount >= 0,
+          ready = priced && hasCost;
+        const money = (x) => (x == null || !Number.isFinite(Number(x)) ? "—" : zl(x));
+        const row = (s, a, b, profit = false) =>
+          `<tr><th scope="row">${s}</th><td class="${profit && a != null ? tone(a) : ""}">${money(a)}</td><td class="${profit && b != null ? tone(b) : ""}">${money(b)}</td></tr>`;
+        const eachProfit = count ? prof / qty : price - unit;
+        $("saleHint").innerHTML =
+          `<div class="saleSummary"><table aria-label="Podsumowanie sprzedaży netto"><thead><tr><th scope="col">Netto</th><th scope="col">1 paleta</th><th scope="col">Całe zamówienie</th></tr></thead>
+ <tbody>${row("Sprzedaż", priced ? price : null, count && priced ? rev : null)}
+ ${row("Koszt", hasCost ? unit : null, count && hasCost ? cost : null)}
+ ${row("Zysk", ready ? eachProfit : null, count && ready ? prof : null, true)}</tbody></table>
+ <small>Marża <b>${ready ? (count ? margin(prof, rev) : margin(eachProfit, price)) : "—"}</b></small>
+ ${sameCost && Math.abs(cost - unit * qty) > 0.000001 ? "<small>Zachowano historyczny koszt zamówienia. Kwoty za sztukę pokazano w zaokrągleniu.</small>" : ""}</div>`;
+      }
+      function saveSale(i) {
+        const date = val("sDate"),
+          { qty, price, cost, rev, prof } = saleAmounts(i),
+          client = val("sClient").trim() || "Brak";
+        let name = val("kind") === "own" ? db.models[n("selModel")]?.name : val("sName").trim();
+        const raw = Number(val("unit").replace(",", "."));
         if (
           !date ||
-          !Number.isFinite(price * qty) ||
-          !Number.isFinite(c * qty) ||
           !whole(qty) ||
           !ok(price) ||
           !name ||
           name === "TYGODNIÓWKA" ||
           !val("unit").trim() ||
-          !(Number(val("unit").replace(",", ".")) >= 0) ||
-          !Number.isFinite(c)
+          raw < 0 ||
+          ![raw, price * qty, raw * qty, Number(cost), Number(rev), Number(prof)].every(Number.isFinite)
         )
           return alert("Sprawdź datę, nazwę, ilość, koszt i cenę.");
         if (val("kind") === "buy") name = "[Kupno] " + name;
-        change("Sprzedaż", (d) => {
-          let x = {
-            ...d.sales[i],
-            id: d.sales[i]?.id || uid(),
-            ...saleDate(date),
-            name,
-            qty,
-            client,
-            cost: qty * c,
-            rev: qty * price,
-            prof: qty * (price - c),
-          };
-          if (i < 0) d.sales.push(x);
-          else {
-            let old = d.sales[i];
-            if (qty === old.qty && price === old.rev / qty && c === old.cost / qty) {
-              x.cost = old.cost;
-              x.prof = old.prof;
-              x.rev = old.rev;
+        change(
+          "Sprzedaż",
+          (d) => {
+            let x = {
+              ...d.sales[i],
+              id: d.sales[i]?.id || uid(),
+              ...saleDate(date),
+              name,
+              qty,
+              client,
+              cost,
+              rev,
+              prof,
+            };
+            if (i < 0) d.sales.push(x);
+            else d.sales[i] = x;
+          },
+          () => {
+            if (i < 0 && page === "sale") {
+              resetSales();
+              scrollTo(0, 0);
             }
-            d.sales[i] = x;
-          }
-        });
+            draw();
+          },
+        );
       }
+
       const saleDate = (date) => ({
         date: datePL(date),
         year: +date.slice(0, 4),
