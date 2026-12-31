@@ -977,6 +977,89 @@
           font-size: 11px;
         }
       }
+
+      .weekRange input {
+        min-width: 0;
+        max-width: 100%;
+        padding-inline: 7px;
+      }
+      .weekRows {
+        display: grid;
+        gap: 3px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+        font-size: 14px;
+      }
+      #weekPreview .between {
+        font-size: 15px;
+        margin-bottom: 3px;
+      }
+      .clientPicker {
+        position: relative;
+        display: grid;
+        gap: 5px;
+        min-width: 0;
+      }
+      .clientInput {
+        position: relative;
+        min-width: 0;
+      }
+      #sClient {
+        padding-right: 44px;
+        text-overflow: ellipsis;
+      }
+      #clientToggle {
+        position: absolute;
+        inset: 1px 1px 1px auto;
+        width: 43px;
+        min-height: 0;
+        padding: 0;
+        color: var(--sub);
+      }
+      #clientToggle[hidden] {
+        display: none;
+      }
+      #sClient[aria-expanded="true"] + button svg {
+        transform: rotate(180deg);
+      }
+      #clientNames {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 3;
+        max-height: min(220px, 32dvh);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        box-shadow: 0 10px 24px #081e2430;
+      }
+      #clientNames [role="option"] {
+        display: flex;
+        align-items: center;
+        min-height: 45px;
+        padding: 10px 12px;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+        font-size: 15px;
+        touch-action: manipulation;
+      }
+      #clientNames [role="option"] + [role="option"] {
+        border-top: 1px solid var(--line);
+      }
+      #clientNames [aria-selected="true"],
+      #clientNames [role="option"]:hover {
+        background: var(--mist);
+        color: var(--teal);
+      }
+      @media (max-width: 365px) {
+        .weekRange {
+          grid-template-columns: 1fr;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1675,6 +1758,109 @@
         if (raw && Number.isFinite(value) && value >= 0) $("unit").value = unitText(value);
         saleCalc(i);
       }
+      function clientPicker(value) {
+        return `<div class="clientPicker" id="clientPicker">
+ <label for="sClient">Klient</label>
+ <div class="clientInput">
+ <input id="sClient" type="text" role="combobox" aria-controls="clientNames" aria-autocomplete="list" aria-expanded="false" autocomplete="off" placeholder="Wybierz lub wpisz nazwę" value="${esc(value || "")}">
+ <button id="clientToggle" type="button" aria-label="Pokaż listę klientów" aria-controls="clientNames" tabindex="-1">
+ <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+ </div><div id="clientNames" role="listbox" aria-label="Zapisani klienci" hidden></div></div>`;
+      }
+      function setupClientPicker() {
+        const names = clients()
+          .map((c) => c.name)
+          .filter((s) => s && s.toLocaleLowerCase("pl-PL") !== "brak")
+          .sort((a, b) => a.localeCompare(b, "pl", { numeric: true, sensitivity: "base" }));
+        const root = $("clientPicker"),
+          input = $("sClient"),
+          list = $("clientNames"),
+          toggle = $("clientToggle");
+        if (!names.length) {
+          toggle.hidden = true;
+          input.placeholder = "Wpisz nazwę klienta";
+          return;
+        }
+        let active = -1,
+          shown = [];
+        function expanded(open) {
+          list.hidden = !open;
+          input.setAttribute("aria-expanded", String(open));
+          toggle.setAttribute("aria-label", open ? "Zamknij listę klientów" : "Pokaż listę klientów");
+          input.removeAttribute("aria-activedescendant");
+          active = -1;
+        }
+        function show(filter = "") {
+          const q = filter.trim().toLocaleLowerCase("pl-PL");
+          shown = names.filter((name) => name.toLocaleLowerCase("pl-PL").includes(q));
+          list.innerHTML = shown
+            .map(
+              (name, i) =>
+                `<div role="option" aria-selected="false" id="customer${i}" data-index="${i}">${esc(name)}</div>`,
+            )
+            .join("");
+          expanded(!!shown.length);
+          list.scrollTop = 0;
+        }
+        function pick(i) {
+          if (!shown[i]) return;
+          input.value = shown[i];
+          expanded(false);
+          input.blur();
+        }
+        input.onfocus = () => show();
+        input.onclick = () => {
+          if (list.hidden) show();
+        };
+        input.oninput = () => show(input.value);
+        toggle.onmousedown = (e) => e.preventDefault();
+        toggle.onclick = () => {
+          if (!list.hidden) {
+            expanded(false);
+            return;
+          }
+          input.focus({ preventScroll: true });
+          show();
+        };
+        list.onmousedown = (e) => e.preventDefault();
+        list.onclick = (e) => {
+          const option = e.target.closest('[role="option"]');
+          if (option) pick(Number(option.dataset.index));
+        };
+        input.onkeydown = (e) => {
+          if (e.isComposing) return;
+          if (e.key === "Escape" && !list.hidden) {
+            e.preventDefault();
+            e.stopPropagation();
+            expanded(false);
+            return;
+          }
+          if (e.key === "Enter" && !list.hidden) {
+            e.preventDefault();
+            if (active >= 0) pick(active);
+            else expanded(false);
+            return;
+          }
+          if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+          e.preventDefault();
+          if (list.hidden) show(input.value);
+          if (!shown.length) return;
+          if (active >= 0) list.children[active].setAttribute("aria-selected", "false");
+          active =
+            e.key === "ArrowDown" ? (active + 1) % shown.length : active <= 0 ? shown.length - 1 : active - 1;
+          const option = list.children[active];
+          option.setAttribute("aria-selected", "true");
+          input.setAttribute("aria-activedescendant", option.id);
+          option.scrollIntoView({ block: "nearest" });
+        };
+        root.closest(".saleEntry").onpointerdown = (e) => {
+          if (!root.contains(e.target)) expanded(false);
+        };
+        root.onfocusout = (e) => {
+          if (!root.contains(e.relatedTarget)) expanded(false);
+        };
+      }
+
       function saleForm(i = -1) {
         const x = db.sales[i],
           y = x || {},
@@ -1700,12 +1886,11 @@
        `<div id="modelChoice">${select("Model palety", "selModel", models, models[0]?.[0], "switchSale()")}</div>`
  }
  <div id="customName">${field(x ? "Nazwa" : "Towar", "sName", y.name, "text")}</div>
- <div class="fields">${field("Data", "sDate", x ? day(x.date) : iso(), "date") + field("Klient", "sClient", y.client, "text", 'list="clientNames" autocomplete="off"') + field("Liczba sztuk", "qty", y.qty) + field("Cena netto / szt.", "price", price)}</div>
- <datalist id="clientNames">${clients()
-   .map((c) => `<option value="${esc(c.name)}"></option>`)
-   .join("")}</datalist>
- ${field("Koszt netto / szt.", "unit", cost)}<div id="saleHint" aria-live="polite"></div>${btn(x ? "Zapisz zmiany" : "Zapisz sprzedaż", `saveSale(${i})`, "primary")}${x ? btn("Usuń sprzedaż", `deleteSale(${i})`, "danger") : ""}</div>`,
+ ${clientPicker(y.client)}
+ <div class="fields">${field("Data", "sDate", x ? day(x.date) : iso(), "date") + field("Liczba sztuk", "qty", y.qty) + field("Cena netto / szt.", "price", price) + field("Koszt netto / szt.", "unit", cost)}</div>
+ <div id="saleHint" aria-live="polite"></div>${btn(x ? "Zapisz zmiany" : "Zapisz sprzedaż", `saveSale(${i})`, "primary")}${x ? btn("Usuń sprzedaż", `deleteSale(${i})`, "danger") : ""}</div>`,
         );
+        setupClientPicker();
         $("unit").onblur = () => formatSaleCost(i);
         if (x) saleCalc(i);
         else switchSale();
@@ -1805,25 +1990,63 @@
         if (confirm("Usunąć ten wpis?")) change("Usunięcie wpisu", (d) => d.sales.splice(i, 1));
       }
       function salary() {
+        const dates = 'min="0001-01-01" max="9999-12-31"';
         popup(
           "Twoja tygodniówka",
-          field("Ostatni z pięciu dni", "d", iso(), "date") +
-            field("Kwota łączna (zł)", "pay") +
-            note("Kwota powiększy Twój wynik. Zostanie rozłożona na wybrany dzień i cztery poprzednie dni.") +
-            btn("Rozlicz 5 dni", "postSalary()", "primary"),
+          `<div class="stack" id="weekForm" oninput="previewSalary()" onchange="previewSalary()">
+ <div class="fields weekRange">${field("Od", "weekFrom", "", "date", dates) + field("Do", "weekTo", iso(), "date", dates)}</div>
+ ${field("Kwota łączna (zł)", "pay", "", "num", 'placeholder="0,00"')}
+ <div id="weekPreview" aria-live="polite"></div>
+ <small>Rozliczenie obejmuje obie daty i wszystkie dni pomiędzy nimi, także weekendy.</small>
+ <button type="button" class="primary" id="weekSave" onclick="postSalary()">Rozlicz tygodniówkę</button></div>`,
         );
+        previewSalary();
+      }
+      // Pola daty zwracają północ UTC, więc zmiana czasu nie skraca ani nie wydłuża zakresu.
+      const dayMs = 86400000;
+      function salarySplit() {
+        const from = $("weekFrom"),
+          to = $("weekTo");
+        if (!from.value || !to.value) return { hint: "Wybierz początek i koniec okresu." };
+        if (!from.validity.valid || !to.validity.valid) return { error: "Sprawdź obie daty." };
+        const start = from.valueAsNumber,
+          days = (to.valueAsNumber - start) / dayMs + 1;
+        if (!whole(days)) return { error: "Data końcowa nie może być wcześniejsza niż początkowa." };
+        const raw = val("pay").trim(),
+          total = saleCents(n("pay"));
+        if (!raw) return { days, hint: "Wpisz kwotę, żeby zobaczyć podział na dni." };
+        if (!/^\d+(?:[.,]\d{1,2})?$/.test(raw) || !Number.isSafeInteger(total) || total <= 0)
+          return { days, error: "Podaj dodatnią kwotę z dokładnością do grosza." };
+        return { start, days, total, per: Math.floor(total / days), extra: total % days };
+      }
+      function previewSalary() {
+        const { days, total, per, extra, hint, error } = salarySplit();
+        const count = days === 1 ? "1 dzień" : days + " dni";
+        const row = (n, c) => `<div>${n} × ${zl(c / 100)}</div>`;
+        const title = days
+          ? `<div class="between"><b>${count}</b>${total ? `<b>${zl(total / 100)}</b>` : ""}</div>`
+          : "";
+        $("weekPreview").innerHTML = error
+          ? warn(error)
+          : note(
+              title +
+                (hint
+                  ? esc(hint)
+                  : `<div class="weekRows">${extra ? row(extra, per + 1) : ""}${row(days - extra, per)}</div>`),
+            );
+        $("weekSave").disabled = !total;
+        $("weekSave").textContent = days ? "Rozlicz " + count : "Rozlicz tygodniówkę";
       }
       function postSalary() {
-        if (!ok(n("pay")) || !val("d")) return alert("Podaj datę i kwotę.");
+        const s = salarySplit();
+        if (!s.total) return previewSalary();
         change("Tygodniówka", (d) => {
-          let total = Math.round(n("pay") * 100);
-          for (let i = 0; i < 5; i++) {
-            let dt = new Date(val("d") + "T12:00");
-            dt.setDate(dt.getDate() - 4 + i);
-            let x = (Math.floor(total / 5) + (i < total % 5 ? 1 : 0)) / 100;
+          for (let i = 0; i < s.days; i++) {
+            const date = new Date(s.start + i * dayMs).toISOString().slice(0, 10);
+            const x = (s.per + (i < s.extra ? 1 : 0)) / 100;
             d.sales.push({
               id: "sal-" + uid(),
-              ...saleDate(iso(dt)),
+              ...saleDate(date),
               name: "TYGODNIÓWKA",
               client: "Praca",
               qty: 0,
@@ -1834,6 +2057,7 @@
           }
         });
       }
+
       function client() {
         return (
           title("Klienci") +
